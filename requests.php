@@ -1,0 +1,16 @@
+<?php
+require 'config.php'; requireAdmin(); require 'includes/activity.php';
+$message='';
+if($_SERVER['REQUEST_METHOD']==='POST'){
+    checkCsrf();$id=(int)($_POST['id']??0);$status=$_POST['status']??'';
+    if(!in_array($status,['Pending','Processing','Completed'],true)){$message='Choose a valid request status.';}
+    else{$update=$pdo->prepare('UPDATE requests SET status=? WHERE id=?');$update->execute([$status,$id]);logActivity($pdo,'Updated request status','Request #' . $id . ' set to ' . $status);redirect('requests.php?updated=1');}
+}
+$search=trim($_GET['q']??'');$statusFilter=$_GET['status']??'';$where=[];$params=[];
+if($search!==''){$where[]='(customer_name LIKE ? OR request_type LIKE ?)';$params[]="%$search%";$params[]="%$search%";}if(in_array($statusFilter,['Pending','Processing','Completed'],true)){$where[]='status=?';$params[]=$statusFilter;}
+$whereSql=$where?'WHERE '.implode(' AND ',$where):'';$limit=10;$page=pageValue();$count=$pdo->prepare("SELECT COUNT(*) FROM requests $whereSql");$count->execute($params);$total=(int)$count->fetchColumn();$pages=max(1,(int)ceil($total/$limit));$page=min($page,$pages);$offset=($page-1)*$limit;$list=$pdo->prepare("SELECT * FROM requests $whereSql ORDER BY created_at DESC LIMIT $limit OFFSET $offset");$list->execute($params);$requests=$list->fetchAll();
+require 'includes/header.php';
+?>
+<div class="page-heading"><div><p class="eyebrow">OPERATIONS</p><h1>Requests & orders</h1><p class="text-muted">Review incoming requests and update their progress.</p></div></div><?php if($message): ?><div class="alert alert-warning"><?= e($message) ?></div><?php endif; ?>
+<section class="content-card"><form class="toolbar" method="get"><input class="form-control search-input" name="q" placeholder="Search customer or request" value="<?= e($search) ?>"><select class="form-select" name="status"><option value="">All statuses</option><?php foreach(['Pending','Processing','Completed'] as $status): ?><option value="<?= e($status) ?>" <?= $statusFilter===$status?'selected':'' ?>><?= e($status) ?></option><?php endforeach; ?></select><button class="btn btn-primary">Filter</button></form><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Customer</th><th>Request</th><th>Amount</th><th>Submitted</th><th>Status</th></tr></thead><tbody><?php foreach($requests as $request): ?><tr><td><strong><?= e($request['customer_name']) ?></strong></td><td><?= e($request['request_type']) ?></td><td>$<?= number_format((float)$request['amount'],2) ?></td><td><?= e(date('M j, Y g:i A',strtotime($request['created_at']))) ?></td><td><form class="d-flex gap-2" method="post"><?= csrfField() ?><input type="hidden" name="id" value="<?= (int)$request['id'] ?>"><select class="form-select form-select-sm" name="status"><?php foreach(['Pending','Processing','Completed'] as $status): ?><option value="<?= e($status) ?>" <?= $request['status']===$status?'selected':'' ?>><?= e($status) ?></option><?php endforeach; ?></select><button class="btn btn-sm btn-outline-primary">Update</button></form></td></tr><?php endforeach; ?><?php if(!$requests): ?><tr><td colspan="5" class="text-center text-muted">No requests found.</td></tr><?php endif; ?></tbody></table></div><?php renderPagination($page,$pages); ?></section>
+<?php require 'includes/footer.php'; ?>
